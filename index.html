@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Beauty Parlour Growth Tracker</title>
+  <style>
+    :root {
+      --bg: #0f1220;
+      --card: #161a2f;
+      --muted: #a9b1d6;
+      --text: #e8ecff;
+      --accent: #7aa2ff;
+      --good: #28c76f;
+      --bad: #ff5d73;
+      --warn: #f7b955;
+      --line: #2a3259;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      background: radial-gradient(circle at top, #1a2142, var(--bg));
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .container { max-width: 1200px; margin: 24px auto; padding: 0 16px 40px; }
+    h1 { margin: 0 0 8px; font-size: 1.8rem; }
+    .subtitle { color: var(--muted); margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+    .card {
+      background: rgba(22,26,47,.95);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: 0 10px 35px rgba(0,0,0,.25);
+    }
+    .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 14px 0 16px; }
+    .stat {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #11162f;
+      padding: 10px;
+      min-height: 80px;
+    }
+    .label { color: var(--muted); font-size: .8rem; }
+    .value { font-size: 1.15rem; margin-top: 6px; font-weight: 700; word-break: break-word; }
+    .good { color: var(--good); }
+    .bad { color: var(--bad); }
+    .warn { color: var(--warn); }
+
+    form { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; align-items: end; }
+    input, select, button, textarea {
+      width: 100%;
+      padding: 9px;
+      border: 1px solid #303b6f;
+      border-radius: 8px;
+      background: #0e1430;
+      color: var(--text);
+    }
+    textarea { min-height: 38px; resize: vertical; }
+    .full { grid-column: span 2; }
+    .btn { cursor: pointer; background: #23306f; }
+    .btn:hover { filter: brightness(1.15); }
+    .btn-secondary { background: #2e395f; }
+    .btn-danger { background: #6c2340; }
+
+    .toolbar { display:flex; gap:8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+    .pill { padding: 7px 10px; border-radius: 999px; border:1px solid #3d4b85; background:#11193a; cursor:pointer; }
+    .pill.active { background:#2a3a7f; }
+
+    #chartWrap { height: 340px; border: 1px solid var(--line); border-radius: 12px; background:#0d1228; padding: 8px; }
+    canvas { width: 100%; height: 100%; display:block; }
+
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: .92rem; }
+    th, td { border-bottom: 1px solid #293157; padding: 8px; text-align: left; vertical-align: top; }
+    th { color: var(--muted); position: sticky; top: 0; background: #151a36; }
+    .tableWrap { max-height: 320px; overflow: auto; border:1px solid var(--line); border-radius:10px; }
+    .small { font-size: .8rem; color: var(--muted); }
+
+    @media (max-width: 980px) {
+      .grid { grid-template-columns: 1fr; }
+      form { grid-template-columns: repeat(2, 1fr); }
+      .stats { grid-template-columns: repeat(2, 1fr); }
+      .full { grid-column: span 2; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Beauty Parlour Business Growth Tracker</h1>
+    <p class="subtitle">Track daily sales, expenses, investments, cash in/out, and monthly ROI with date-wise records and editable backdated entries.</p>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="grid">
+      <section class="card">
+        <h2 style="margin-top:0;">Add / Edit Record</h2>
+        <form id="entryForm">
+          <div>
+            <label class="small">Date</label>
+            <input type="date" id="date" required />
+          </div>
+          <div>
+            <label class="small">Type</label>
+            <select id="type" required>
+              <option value="sale">Sale</option>
+              <option value="expense">Expense</option>
+              <option value="investment">Investment (Cash In)</option>
+              <option value="cash_out">Cash Taken Out</option>
+            </select>
+          </div>
+          <div>
+            <label class="small">Category</label>
+            <input id="category" placeholder="Service, rent, product" />
+          </div>
+          <div>
+            <label class="small">Amount</label>
+            <input id="amount" type="number" step="0.01" min="0" required />
+          </div>
+          <div class="full">
+            <label class="small">Notes</label>
+            <textarea id="notes" placeholder="Optional note"></textarea>
+          </div>
+          <div>
+            <button class="btn" type="submit" id="submitBtn">Save Record</button>
+          </div>
+          <div>
+            <button class="btn btn-secondary" type="button" id="resetBtn">Reset</button>
+          </div>
+        </form>
+        <p class="small" style="margin-top:10px;">You can add backdated records by choosing any date in the calendar. Data is saved in your browser (localStorage).</p>
+      </section>
+
+      <section class="card">
+        <h2 style="margin-top:0;">Performance Graph</h2>
+        <div class="toolbar" id="filters">
+          <button class="pill active" data-range="week">1 Week</button>
+          <button class="pill" data-range="month">1 Month</button>
+          <button class="pill" data-range="3m">3 Months</button>
+          <button class="pill" data-range="6m">6 Months</button>
+          <button class="pill" data-range="1y">1 Year</button>
+          <button class="pill" data-range="all">All</button>
+        </div>
+        <div id="chartWrap"><canvas id="graph"></canvas></div>
+        <p class="small" style="margin-top:8px;">Line style is similar to share-market movement: cumulative business value trend over selected period.</p>
+      </section>
+    </div>
+
+    <section class="card" style="margin-top:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <h2 style="margin:0;">Date-wise Records</h2>
+        <button class="btn btn-secondary" id="closeMonthBtn">End Month Snapshot</button>
+      </div>
+      <div class="tableWrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th><th>Type</th><th>Category</th><th>Amount</th><th>Notes</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="recordsBody"></tbody>
+        </table>
+      </div>
+      <p class="small">Month-end snapshots are stored to compare monthly growth and ROI trends.</p>
+    </section>
+
+    <section class="card" style="margin-top:16px;">
+      <h2 style="margin-top:0;">Suggestions for Your Beauty Parlour (No Online Booking)</h2>
+      <ul id="tips" class="small" style="line-height:1.6;"></ul>
+    </section>
+  </div>
+
+  <script>
+    const STORE_KEY = 'parlour_growth_records_v1';
+    const SNAPSHOT_KEY = 'parlour_growth_snapshots_v1';
+    const form = document.getElementById('entryForm');
+    const recordsBody = document.getElementById('recordsBody');
+    const stats = document.getElementById('stats');
+    const filters = document.getElementById('filters');
+    const canvas = document.getElementById('graph');
+    const ctx = canvas.getContext('2d');
+    const tipsEl = document.getElementById('tips');
+
+    let records = load(STORE_KEY);
+    let snapshots = load(SNAPSHOT_KEY);
+    let editingId = null;
+    let range = 'week';
+
+    document.getElementById('date').valueAsDate = new Date();
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const entry = {
+        id: editingId || crypto.randomUUID(),
+        date: document.getElementById('date').value,
+        type: document.getElementById('type').value,
+        category: document.getElementById('category').value.trim(),
+        amount: Number(document.getElementById('amount').value),
+        notes: document.getElementById('notes').value.trim(),
+      };
+      if (!entry.date || !Number.isFinite(entry.amount)) return;
+
+      if (editingId) {
+        records = records.map(r => r.id === editingId ? entry : r);
+      } else {
+        records.push(entry);
+      }
+      persist();
+      resetForm();
+      render();
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', resetForm);
+
+    filters.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-range]');
+      if (!btn) return;
+      range = btn.dataset.range;
+      [...filters.querySelectorAll('.pill')].forEach(b => b.classList.toggle('active', b === btn));
+      render();
+    });
+
+    document.getElementById('closeMonthBtn').addEventListener('click', () => {
+      const monthKey = prompt('Enter month to close (YYYY-MM). Leave blank for current month:') || new Date().toISOString().slice(0,7);
+      if (!/^\d{4}-\d{2}$/.test(monthKey)) return alert('Invalid format. Use YYYY-MM');
+      const monthRecords = records.filter(r => r.date.startsWith(monthKey));
+      if (!monthRecords.length) return alert('No records in selected month.');
+
+      const s = calcMetrics(monthRecords);
+      snapshots = snapshots.filter(x => x.month !== monthKey);
+      snapshots.push({ month: monthKey, ...s, at: new Date().toISOString() });
+      localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snapshots));
+      alert(`Month ${monthKey} snapshot saved. ROI: ${formatPct(s.roi)}`);
+    });
+
+    function load(key) {
+      try { return JSON.parse(localStorage.getItem(key) || '[]'); }
+      catch { return []; }
+    }
+
+    function persist() {
+      localStorage.setItem(STORE_KEY, JSON.stringify(records));
+    }
+
+    function resetForm() {
+      editingId = null;
+      form.reset();
+      document.getElementById('submitBtn').textContent = 'Save Record';
+      document.getElementById('date').valueAsDate = new Date();
+    }
+
+    function formatMoney(v) {
+      return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(v || 0);
+    }
+
+    function formatPct(v) {
+      if (!Number.isFinite(v)) return '0%';
+      return `${v.toFixed(1)}%`;
+    }
+
+    function calcMetrics(list) {
+      let sales = 0, expense = 0, investment = 0, cashOut = 0;
+      for (const r of list) {
+        if (r.type === 'sale') sales += r.amount;
+        if (r.type === 'expense') expense += r.amount;
+        if (r.type === 'investment') investment += r.amount;
+        if (r.type === 'cash_out') cashOut += r.amount;
+      }
+      const netProfit = sales - expense;
+      const cashBalance = investment + sales - expense - cashOut;
+      const roi = investment > 0 ? (netProfit / investment) * 100 : 0;
+      return { sales, expense, investment, cashOut, netProfit, cashBalance, roi };
+    }
+
+    function getFilteredRecords() {
+      const sorted = [...records].sort((a,b) => a.date.localeCompare(b.date));
+      if (range === 'all') return sorted;
+      const now = new Date();
+      const days = { week: 7, month: 30, '3m': 90, '6m': 180, '1y': 365 }[range] || 7;
+      const from = new Date(now);
+      from.setDate(now.getDate() - days);
+      return sorted.filter(r => new Date(r.date) >= from);
+    }
+
+    function renderStats(filtered) {
+      const all = calcMetrics(filtered);
+      const monthKey = new Date().toISOString().slice(0,7);
+      const monthly = calcMetrics(records.filter(r => r.date.startsWith(monthKey)));
+      const lastSnapshot = snapshots.sort((a,b) => b.month.localeCompare(a.month))[0];
+
+      stats.innerHTML = `
+      <div class="stat"><div class="label">Sales (${range})</div><div class="value good">${formatMoney(all.sales)}</div></div>
+      <div class="stat"><div class="label">Expense (${range})</div><div class="value bad">${formatMoney(all.expense)}</div></div>
+      <div class="stat"><div class="label">Net Profit (${range})</div><div class="value ${all.netProfit>=0?'good':'bad'}">${formatMoney(all.netProfit)}</div></div>
+      <div class="stat"><div class="label">ROI (${range})</div><div class="value warn">${formatPct(all.roi)}</div></div>
+      <div class="stat"><div class="label">Cash Balance</div><div class="value">${formatMoney(all.cashBalance)}</div></div>
+      <div class="stat"><div class="label">Current Month Investment</div><div class="value">${formatMoney(monthly.investment)}</div></div>
+      <div class="stat"><div class="label">Current Month Cash Out</div><div class="value">${formatMoney(monthly.cashOut)}</div></div>
+      <div class="stat"><div class="label">Current Month ROI</div><div class="value warn">${formatPct(monthly.roi)}</div></div>
+      <div class="stat"><div class="label">Last Month Snapshot</div><div class="value">${lastSnapshot ? `${lastSnapshot.month} | ${formatPct(lastSnapshot.roi)}` : 'No snapshot'}</div></div>
+      <div class="stat"><div class="label">Total Entries</div><div class="value">${records.length}</div></div>
+      `;
+    }
+
+    function renderTable() {
+      const sorted = [...records].sort((a,b) => b.date.localeCompare(a.date));
+      recordsBody.innerHTML = sorted.map(r => `
+        <tr>
+          <td>${r.date}</td>
+          <td>${r.type.replace('_',' ')}</td>
+          <td>${escapeHtml(r.category || '-')}</td>
+          <td>${formatMoney(r.amount)}</td>
+          <td>${escapeHtml(r.notes || '-')}</td>
+          <td>
+            <button class="btn btn-secondary" onclick="editRecord('${r.id}')">Edit</button>
+            <button class="btn btn-danger" onclick="deleteRecord('${r.id}')">Delete</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = rect.width * ratio;
+      canvas.height = rect.height * ratio;
+      ctx.setTransform(ratio,0,0,ratio,0,0);
+    }
+
+    function renderChart(filtered) {
+      resizeCanvas();
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      ctx.clearRect(0,0,w,h);
+
+      ctx.strokeStyle = '#253162';
+      ctx.lineWidth = 1;
+      for (let i=0;i<5;i++) {
+        const y = 20 + (h-40)*i/4;
+        ctx.beginPath(); ctx.moveTo(30,y); ctx.lineTo(w-10,y); ctx.stroke();
+      }
+
+      if (!filtered.length) {
+        ctx.fillStyle = '#9ba7d7';
+        ctx.fillText('No data in selected range.', 40, h/2);
+        return;
+      }
+
+      const daily = [];
+      let cumulative = 0;
+      for (const r of filtered.sort((a,b) => a.date.localeCompare(b.date))) {
+        if (r.type === 'sale' || r.type === 'investment') cumulative += r.amount;
+        if (r.type === 'expense' || r.type === 'cash_out') cumulative -= r.amount;
+        daily.push({ date: r.date, value: cumulative });
+      }
+
+      const min = Math.min(...daily.map(d => d.value), 0);
+      const max = Math.max(...daily.map(d => d.value), 1);
+      const pad = (max - min) * 0.1 || 1;
+      const yMin = min - pad, yMax = max + pad;
+
+      const x = i => 30 + i * ((w-50)/Math.max(daily.length-1,1));
+      const y = v => (h-20) - ((v-yMin)/(yMax-yMin))*(h-40);
+
+      const gradient = ctx.createLinearGradient(0,20,0,h);
+      gradient.addColorStop(0,'rgba(73,221,139,.45)');
+      gradient.addColorStop(1,'rgba(73,221,139,0)');
+
+      ctx.beginPath();
+      daily.forEach((d,i) => i===0 ? ctx.moveTo(x(i), y(d.value)) : ctx.lineTo(x(i), y(d.value)));
+      ctx.lineTo(x(daily.length-1), h-20);
+      ctx.lineTo(x(0), h-20);
+      ctx.closePath();
+      ctx.fillStyle = gradient;
+      ctx.fill();
+
+      ctx.beginPath();
+      daily.forEach((d,i) => i===0 ? ctx.moveTo(x(i), y(d.value)) : ctx.lineTo(x(i), y(d.value)));
+      ctx.strokeStyle = '#4be28b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const last = daily[daily.length-1];
+      ctx.fillStyle = '#e8ecff';
+      ctx.fillText(`Latest: ${formatMoney(last.value)}`, w-170, 20);
+      ctx.fillText(daily[0].date, 30, h-5);
+      ctx.fillText(last.date, w-95, h-5);
+    }
+
+    function renderTips() {
+      const tips = [
+        'Track staff-wise revenue and service type (haircut, facial, bridal, etc.) to identify best-performing services.',
+        'Add inventory tracking for products used/sold (hair color, creams, shampoo) to control wastage.',
+        'Record walk-in customer count daily and compare conversion rate against sales.',
+        'Use reminder field for recurring costs (rent, salaries, electricity) so monthly planning is accurate.',
+        'Add customer retention metric: number of repeat clients per month.',
+        'Tag expenses as fixed/variable to improve budgeting and break-even planning.',
+        'Maintain a monthly target and compare actual sales/profit against target in a dashboard card.'
+      ];
+      tipsEl.innerHTML = tips.map(t => `<li>${t}</li>`).join('');
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    window.editRecord = function(id) {
+      const r = records.find(x => x.id === id);
+      if (!r) return;
+      editingId = id;
+      document.getElementById('date').value = r.date;
+      document.getElementById('type').value = r.type;
+      document.getElementById('category').value = r.category;
+      document.getElementById('amount').value = r.amount;
+      document.getElementById('notes').value = r.notes;
+      document.getElementById('submitBtn').textContent = 'Update Record';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    window.deleteRecord = function(id) {
+      if (!confirm('Delete this record?')) return;
+      records = records.filter(r => r.id !== id);
+      persist();
+      render();
+    }
+
+    function render() {
+      const filtered = getFilteredRecords();
+      renderStats(filtered);
+      renderTable();
+      renderChart(filtered);
+      renderTips();
+    }
+
+    window.addEventListener('resize', () => render());
+    render();
+  </script>
+</body>
+</html>
