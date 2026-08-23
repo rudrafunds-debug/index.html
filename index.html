@@ -143,7 +143,7 @@
           <button class="pill" data-range="all">All</button>
         </div>
         <div id="chartWrap"><canvas id="graph"></canvas></div>
-        <p class="small" style="margin-top:8px;">Line style is similar to share-market movement: cumulative business value trend over selected period.</p>
+        <p class="small" style="margin-top:8px;">Line style is similar to share-market movement: cumulative business cash movement over selected period.</p>
       </section>
     </div>
 
@@ -199,7 +199,7 @@
         amount: Number(document.getElementById('amount').value),
         notes: document.getElementById('notes').value.trim(),
       };
-      if (!entry.date || !Number.isFinite(entry.amount)) return;
+      if (!entry.date || !Number.isFinite(entry.amount) || entry.amount < 0) return;
 
       if (editingId) {
         records = records.map(r => r.id === editingId ? entry : r);
@@ -232,6 +232,7 @@
       snapshots.push({ month: monthKey, ...s, at: new Date().toISOString() });
       localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snapshots));
       alert(`Month ${monthKey} snapshot saved. ROI: ${formatPct(s.roi)}`);
+      render();
     });
 
     function load(key) {
@@ -268,7 +269,21 @@
         if (r.type === 'cash_out') cashOut += r.amount;
       }
       const netProfit = sales - expense;
-      const cashBalance = investment + sales - expense - cashOut;
+      const cashFlow = sales + investment - expense - cashOut;
+      const roi = investment > 0 ? (netProfit / investment) * 100 : 0;
+      return { sales, expense, investment, cashOut, netProfit, cashFlow, roi };
+    }
+
+    function calcOverallMetrics() {
+      let sales = 0, expense = 0, investment = 0, cashOut = 0;
+      for (const r of records) {
+        if (r.type === 'sale') sales += r.amount;
+        if (r.type === 'expense') expense += r.amount;
+        if (r.type === 'investment') investment += r.amount;
+        if (r.type === 'cash_out') cashOut += r.amount;
+      }
+      const netProfit = sales - expense;
+      const cashBalance = sales + investment - expense - cashOut;
       const roi = investment > 0 ? (netProfit / investment) * 100 : 0;
       return { sales, expense, investment, cashOut, netProfit, cashBalance, roi };
     }
@@ -280,23 +295,23 @@
       const days = { week: 7, month: 30, '3m': 90, '6m': 180, '1y': 365 }[range] || 7;
       const from = new Date(now);
       from.setDate(now.getDate() - days);
-      return sorted.filter(r => new Date(r.date) >= from);
+      return sorted.filter(r => new Date(`${r.date}T00:00:00`) >= from);
     }
 
     function renderStats(filtered) {
-      const all = calcMetrics(filtered);
+      const selected = calcMetrics(filtered);
+      const overall = calcOverallMetrics();
       const monthKey = new Date().toISOString().slice(0,7);
       const monthly = calcMetrics(records.filter(r => r.date.startsWith(monthKey)));
-      const lastSnapshot = snapshots.sort((a,b) => b.month.localeCompare(a.month))[0];
+      const lastSnapshot = [...snapshots].sort((a,b) => b.month.localeCompare(a.month))[0];
 
       stats.innerHTML = `
-      <div class="stat"><div class="label">Sales (${range})</div><div class="value good">${formatMoney(all.sales)}</div></div>
-      <div class="stat"><div class="label">Expense (${range})</div><div class="value bad">${formatMoney(all.expense)}</div></div>
-      <div class="stat"><div class="label">Net Profit (${range})</div><div class="value ${all.netProfit>=0?'good':'bad'}">${formatMoney(all.netProfit)}</div></div>
-      <div class="stat"><div class="label">ROI (${range})</div><div class="value warn">${formatPct(all.roi)}</div></div>
-      <div class="stat"><div class="label">Cash Balance</div><div class="value">${formatMoney(all.cashBalance)}</div></div>
-      <div class="stat"><div class="label">Current Month Investment</div><div class="value">${formatMoney(monthly.investment)}</div></div>
-      <div class="stat"><div class="label">Current Month Cash Out</div><div class="value">${formatMoney(monthly.cashOut)}</div></div>
+      <div class="stat"><div class="label">Sales (${range})</div><div class="value good">${formatMoney(selected.sales)}</div></div>
+      <div class="stat"><div class="label">Expense (${range})</div><div class="value bad">${formatMoney(selected.expense)}</div></div>
+      <div class="stat"><div class="label">Net Profit (${range})</div><div class="value ${selected.netProfit>=0?'good':'bad'}">${formatMoney(selected.netProfit)}</div></div>
+      <div class="stat"><div class="label">ROI (${range})</div><div class="value warn">${formatPct(selected.roi)}</div></div>
+      <div class="stat"><div class="label">Cash Balance (All)</div><div class="value">${formatMoney(overall.cashBalance)}</div></div>
+      <div class="stat"><div class="label">Current Month Profit</div><div class="value ${monthly.netProfit>=0?'good':'bad'}">${formatMoney(monthly.netProfit)}</div></div>
       <div class="stat"><div class="label">Current Month ROI</div><div class="value warn">${formatPct(monthly.roi)}</div></div>
       <div class="stat"><div class="label">Last Month Snapshot</div><div class="value">${lastSnapshot ? `${lastSnapshot.month} | ${formatPct(lastSnapshot.roi)}` : 'No snapshot'}</div></div>
       <div class="stat"><div class="label">Total Entries</div><div class="value">${records.length}</div></div>
@@ -348,7 +363,7 @@
 
       const daily = [];
       let cumulative = 0;
-      for (const r of filtered.sort((a,b) => a.date.localeCompare(b.date))) {
+      for (const r of [...filtered].sort((a,b) => a.date.localeCompare(b.date))) {
         if (r.type === 'sale' || r.type === 'investment') cumulative += r.amount;
         if (r.type === 'expense' || r.type === 'cash_out') cumulative -= r.amount;
         daily.push({ date: r.date, value: cumulative });
@@ -382,9 +397,9 @@
 
       const last = daily[daily.length-1];
       ctx.fillStyle = '#e8ecff';
-      ctx.fillText(`Latest: ${formatMoney(last.value)}`, w-170, 20);
+      ctx.fillText(`Latest: ${formatMoney(last.value)}`, Math.max(30, w-170), 20);
       ctx.fillText(daily[0].date, 30, h-5);
-      ctx.fillText(last.date, w-95, h-5);
+      ctx.fillText(last.date, Math.max(30, w-95), h-5);
     }
 
     function renderTips() {
